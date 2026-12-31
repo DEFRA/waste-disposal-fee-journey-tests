@@ -1,9 +1,8 @@
 name: Check Pull Request
 
 on:
+  # Every PR, including those stacked on another PR's branch
   pull_request:
-    branches:
-      - main
     types:
       - opened
       - edited
