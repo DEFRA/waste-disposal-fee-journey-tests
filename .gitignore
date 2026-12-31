@@ -15,3 +15,5 @@ FAILED
 # Playwright
 playwright-report/
 test-results/
+# Throwaway certificates from entra-stub/make-certs.sh
+entra-stub/certs/
