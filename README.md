@@ -1,96 +1,91 @@
-waste-disposal-fee-journey-tests
+# waste-disposal-fee-journey-tests
 
-The template to create a service that runs WDIO tests against an environment.
+Journey tests for Calculate waste disposal fees: Playwright, with axe on each page, against
+[waste-disposal-fee-frontend](https://github.com/DEFRA/waste-disposal-fee-frontend) and
+[epr-calculator-api](https://github.com/DEFRA/epr-calculator-api) built from source and run in Docker Compose.
 
-- [Local](#local)
-  - [Requirements](#requirements)
-    - [Node.js](#nodejs)
-  - [Setup](#setup)
-  - [Running local tests](#running-local-tests)
-  - [Debugging local tests](#debugging-local-tests)
-- [Production](#production)
-  - [Debugging tests](#debugging-tests)
+The frontend's unit and route tests cover each page on its own. These tests cover a user going through the pages,
+against the real API and database.
+
+- [What runs](#what-runs)
+- [Running the tests locally](#running-the-tests-locally)
+- [Writing a journey](#writing-a-journey)
+- [Running on GitHub](#running-on-github)
+- [Running from the CDP portal](#running-from-the-cdp-portal)
 - [Licence](#licence)
-  - [About the licence](#about-the-licence)
 
-## Local Development
+## What runs
 
-### Requirements
+`compose.yml` starts:
 
-#### Node.js
+| Service        | What it is                                                                                      |
+| -------------- | ----------------------------------------------------------------------------------------------- |
+| SQL Server     | The API's database, set up by the API's migrations, which add the financial years               |
+| Azurite        | Blob storage, for the results and billing files                                                 |
+| Redis          | The frontend's sessions                                                                         |
+| Calculator API | Built from source, signing users in with its local sign-in option (`Oidc__Enabled`)             |
+| Frontend       | Built from source: the same build CDP runs, signing in with a client secret                     |
+| HTTPS proxy    | Serves the frontend at https://localhost:7165                                                   |
+| Entra ID stub  | Signs users in at https://entra-stub.localhost:8443. Its login page lets a test choose the user |
 
-Please install [Node.js](http://nodejs.org/) `>= v24` and [npm](https://nodejs.org/) `>= v11`. You will find it
-easier to use the Node Version Manager [nvm](https://github.com/creationix/nvm)
+No secrets are needed: the stub stands in for Entra ID, and the passwords and certificates are throwaways. Only the
+frontend and the stub have ports on your machine, chosen so they don't clash with the services you run for local
+development.
 
-To use the correct version of Node.js for this application, via nvm:
+## Running the tests locally
 
-```bash
-nvm use
-```
-
-### Setup
-
-Install application dependencies:
-
-```bash
-npm install
-```
-
-### Running local tests
-
-Start application you are testing on the url specified in `baseUrl` [wdio.local.conf.js](wdio.local.conf.js)
+You need Docker, and Node.js at the version in `.nvmrc`. The frontend and the API are built from checkouts next to this
+one, on whatever branch they're on: `../waste-disposal-fee-frontend` and `../epr-calculator-api`. Set `FRONTEND_DIR` or
+`API_DIR` to build from somewhere else.
 
 ```bash
-npm run test:local
+npm ci
+npx playwright install chromium
+
+npm run stack:up    # makes the certificates, builds and starts everything
+npm test
+npm run test:headed # watch the browser
+
+npm run stack:down  # stops everything and deletes the database
 ```
 
-### Debugging local tests
+After changing the frontend or the API, run `npm run stack:up` again to rebuild them.
 
-```bash
-npm run test:local:debug
-```
+The tests don't need an empty database, so you can run them again without restarting the stack.
 
-## Production
+## Writing a journey
 
-### Running the tests
+Each migration ticket adds the journeys for the pages it moves, in `tests/`. Use the helpers in `tests/helpers/`:
 
-Tests are run from the CDP-Portal under the Test Suites section. Before any changes can be run, a new docker image must be built, this will happen automatically when a pull request is merged into the `main` branch.
-You can check the progress of the build under the actions section of this repository. Builds typically take around 1-2 minutes.
+- `signInAs(page, user, path)` opens the page and signs in on the stub's login page. `userWithRole` has the
+  `SASuperUser` role; `userWithoutRole` doesn't.
+- `expectNoAxeViolations(page)` checks the page against WCAG 2.2 AA. Call it on each page the journey reaches.
 
-The results of the test run are made available in the portal.
-
-## Requirements of CDP Environment Tests
-
-1. Your service builds as a docker container using the `.github/workflows/publish.yml`
-   The workflow tags the docker images allowing the CDP Portal to identify how the container should be run on the platform.
-   It also ensures its published to the correct docker repository.
-
-2. The Dockerfile's entrypoint script should return exit code of 0 if the test suite passes or 1/>0 if it fails
-
-3. Test reports should be published to S3 using the script in `./bin/publish-tests.sh`
+Open the page a journey needs rather than relying on what an earlier journey left, so each journey passes on its own and
+on a database that's been used before. Data for a journey comes from the API's integration test data, in
+`EPR.Calculator.API.IntegrationTests/TestData` in the API checkout, uploaded through the pages.
 
 ## Running on GitHub
 
-Alternatively you can run the test suite as a GitHub workflow.
-Test runs on GitHub are not able to connect to the CDP Test environments. Instead, they run the tests agains a version of the services running in docker.
-A docker compose `compose.yml` is included as a starting point, which includes the databases (mongodb, redis) and infrastructure (localstack) pre-setup.
+`run-journey-tests` builds each service from the branch with the PR's name if it has one, and from main otherwise, then
+runs the tests. On every run it keeps the Allure and Playwright reports, traces and service logs as an artifact.
 
-Steps:
+It runs:
 
-1. Edit the compose.yml to include your services.
-2. Modify the scripts in docker/scripts to pre-populate the database, if required and create any localstack resources.
-3. Test the setup locally with `docker compose up` and `npm run test:github`
-4. Set up the workflow trigger in `.github/workflows/journey-tests`.
+- on this repo's PRs
+- on the frontend's and the API's PRs, which check this repo out from the branch with their PR's name if it has one, and
+  from main otherwise, then run `./journey-tests/run-journey-tests`
+- by hand, from Actions, with a branch name
 
-By default, the provided workflow will run when triggered manually from GitHub or when triggered by another workflow.
+So a change to two or three repos is tested together when their branches share a name, before any is merged.
 
-If you want to use the repository exclusively for running docker composed based test suites consider displaying the publish.yml workflow.
+## Running from the CDP portal
 
-## BrowserStack
+The portal runs the Docker image that `publish.yml` builds when a PR is merged to main, against a CDP environment, from
+Test Suites. `entrypoint.sh` runs the tests, publishes the Allure report to S3 with `bin/publish-tests.sh`, and exits
+with 1 if a test failed.
 
-Two wdio configuration files are provided to help run the tests using BrowserStack in both a GitHub workflow (`wdio.github.browserstack.conf.js`) and from the CDP Portal (`wdio.browserstack.conf.js`).
-They can be run from npm using the `npm run test:browserstack` (for running via portal) and `npm run test:github:browserstack` (from GitHib runner).
-See the CDP Documentation for more details.
+Not set up yet: a run against a CDP environment would sign in through real Entra ID rather than the stub.
 
 ## Licence
 
