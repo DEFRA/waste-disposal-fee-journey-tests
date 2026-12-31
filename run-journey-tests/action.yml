@@ -1,56 +1,112 @@
-name: Run Journey Tests on GitHub
+# Runs the journey tests against the frontend and Calculator API built from source.
+#
+# Each service is built from the branch named `branch` if it has one, and from main otherwise,
+# so a change that needs both a frontend and an API branch is tested together. Sign-in goes
+# through the Entra ID stub, so no secrets are needed.
+#
+# The frontend's and the API's PR workflows check out this repo, from the branch with their PR's
+# name if it has one and from main otherwise, then run the action from that checkout:
+#
+#   - uses: ./journey-tests/run-journey-tests
+#
+# It finds the rest of this repo from its own path, so the tests always match the action.
+name: Run the waste disposal fee journey tests
+description: Builds the frontend and the Calculator API from source, starts them in Docker Compose, and runs the journey tests.
 
 inputs:
-  example-node-backend:
+  branch:
+    description: Branch to build each service from, where it has one. Defaults to the PR's branch, then main.
     required: false
-    type: string
-  example-node-frontend:
-    required: false
-    type: string
+    default: ''
 
 runs:
-  using: "composite"
+  using: composite
   steps:
-    - uses: actions/checkout@v4
-      with:
-        repository: DEFRA/cdp-node-journey-test-suite-template
-
-    - name: Docker Login
-      uses: DEFRA/cdp-build-action/docker-login@main
-
-    - uses: actions/setup-node@v4
-      with:
-        node-version-file: .nvmrc
-        cache: npm
-    - name: Setup the tests
-      run: npm i
-      shell: bash
-    - name: Start docker compose
+    - name: Find the journey tests
       shell: bash
       run: |
-          CDP_EXAMPLE_NODE_FRONTEND=${{inputs.example-node-frontend}} \
-          CDP_EXAMPLE_NODE_BACKEND=${{inputs.example-node-backend}} \
-          docker compose up --wait-timeout 300 -d --quiet-pull
+        # This action's own repo, at the version the caller asked for
+        echo "JOURNEY_TESTS_DIR=$(cd "$GITHUB_ACTION_PATH/.." && pwd)" >> "$GITHUB_ENV"
+        echo "FRONTEND_DIR=$RUNNER_TEMP/checkouts/frontend" >> "$GITHUB_ENV"
+        echo "API_DIR=$RUNNER_TEMP/checkouts/api" >> "$GITHUB_ENV"
+
+    - name: Pick each service's branch
+      id: refs
+      shell: bash
+      env:
+        BRANCH: ${{ inputs.branch || github.head_ref || 'main' }}
+      run: |
+        pick() {
+          if git ls-remote --exit-code --heads "https://github.com/DEFRA/$1" "$BRANCH" > /dev/null; then
+            echo "$BRANCH"
+          else
+            echo main
+          fi
+        }
+        frontend=$(pick waste-disposal-fee-frontend)
+        api=$(pick epr-calculator-api)
+        echo "frontend=$frontend" >> "$GITHUB_OUTPUT"
+        echo "api=$api" >> "$GITHUB_OUTPUT"
+        echo "Frontend built from \`$frontend\`, API from \`$api\`" >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Check out the services
+      shell: bash
+      env:
+        FRONTEND_REF: ${{ steps.refs.outputs.frontend }}
+        API_REF: ${{ steps.refs.outputs.api }}
+      run: |
+        git clone --quiet --depth 1 --branch "$FRONTEND_REF" https://github.com/DEFRA/waste-disposal-fee-frontend "$FRONTEND_DIR"
+        git clone --quiet --depth 1 --branch "$API_REF" https://github.com/DEFRA/epr-calculator-api "$API_DIR"
+
+    - name: Start the services
+      shell: bash
+      working-directory: ${{ env.JOURNEY_TESTS_DIR }}
+      run: |
+        ./entra-stub/make-certs.sh
+        start=$(date +%s)
+        docker compose build --quiet
+        echo "Build took $(( $(date +%s) - start ))s" >> "$GITHUB_STEP_SUMMARY"
+        docker compose up --detach --wait --wait-timeout 300 --quiet-pull
+
+    - uses: actions/setup-node@v7
+      with:
+        node-version-file: ${{ env.JOURNEY_TESTS_DIR }}/.nvmrc
+
+    - name: Install the tests
+      shell: bash
+      working-directory: ${{ env.JOURNEY_TESTS_DIR }}
+      run: |
+        npm ci
+        npx playwright install --with-deps chromium
+
     - name: Run the tests
       shell: bash
+      working-directory: ${{ env.JOURNEY_TESTS_DIR }}
+      env:
+        CI: 'true'
       run: |
-        npm run test:github
+        npx playwright test
         npm run report
-    - name: debug
+
+    - name: Save the service logs
       if: always()
-      run: |
-        docker compose logs > logs.txt
-        docker ps
       shell: bash
-    - name: Upload allure report
+      working-directory: ${{ env.JOURNEY_TESTS_DIR }}
+      run: docker compose logs --no-color > service-logs.txt
+
+    - uses: actions/upload-artifact@v7
       if: always()
-      uses: actions/upload-artifact@v4
       with:
-        name: allure-report
-        path: ./allure-report
-    - name: Upload docker compose logs
+        name: journey-test-results
+        path: |
+          ${{ env.JOURNEY_TESTS_DIR }}/allure-report
+          ${{ env.JOURNEY_TESTS_DIR }}/playwright-report
+          ${{ env.JOURNEY_TESTS_DIR }}/test-results
+          ${{ env.JOURNEY_TESTS_DIR }}/service-logs.txt
+        retention-days: 7
+
+    - name: Stop the services
       if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: docker-compose-logs
-        path: ./logs.txt
+      shell: bash
+      working-directory: ${{ env.JOURNEY_TESTS_DIR }}
+      run: docker compose down --volumes
