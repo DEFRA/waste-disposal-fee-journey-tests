@@ -18,15 +18,16 @@ against the real API and database.
 
 `compose.yml` starts:
 
-| Service        | What it is                                                                                      |
-| -------------- | ----------------------------------------------------------------------------------------------- |
-| SQL Server     | The API's database, set up by the API's migrations, which add the financial years               |
-| Azurite        | Blob storage, for the results and billing files                                                 |
-| Redis          | The frontend's sessions                                                                         |
-| Calculator API | Built from source, signing users in with its local sign-in option (`Oidc__Enabled`)             |
-| Frontend       | Built from source: the same build CDP runs, signing in with a client secret                     |
-| HTTPS proxy    | Serves the frontend at https://localhost:7165                                                   |
-| Entra ID stub  | Signs users in at https://entra-stub.localhost:8443. Its login page lets a test choose the user |
+| Service              | What it is                                                                                                                                       |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SQL Server           | The API's database, set up by the API's migrations, which add the financial years                                                                |
+| Azurite              | Blob storage, for the results and billing files                                                                                                  |
+| Redis                | The frontend's sessions                                                                                                                          |
+| Calculator API       | Built from source, signing users in with its local sign-in option (`Oidc__Enabled`)                                                              |
+| Frontend             | Built from source: the same build CDP runs, signing in with a client secret                                                                      |
+| HTTPS proxy          | Serves the frontend at https://localhost:7165                                                                                                    |
+| Entra ID stub        | Signs users in at https://entra-stub.localhost:8443. Its login page lets a test choose the user                                                  |
+| Common Data API stub | Serves the organisation and packaging data a run loads: the API's integration test data, for 2025 and 2026. See `common-data-api-stub/server.js` |
 
 No secrets are needed: the stub stands in for Entra ID, and the passwords and certificates are throwaways. Only the
 frontend and the stub have ports on your machine, chosen so they don't clash with the services you run for local
@@ -64,7 +65,10 @@ Each migration ticket adds the journeys for the pages it moves, in `tests/`. Use
 
 Open the page a journey needs rather than relying on what an earlier journey left, so each journey passes on its own and
 on a database that's been used before. Data for a journey comes from the API's integration test data, in
-`EPR.Calculator.API.IntegrationTests/TestData` in the API checkout, uploaded through the pages.
+`EPR.Calculator.API.IntegrationTests/TestData` in the API checkout, uploaded through the pages. A calculation run loads
+its organisations and packaging data from the Common Data API stub, which serves the same test data's
+`{year}-organisation-data.csv` and `{year}-pom-data.csv`, so run calculations for those years. `npm run test:stubs` runs
+the stub's own tests.
 
 ## Running on GitHub
 

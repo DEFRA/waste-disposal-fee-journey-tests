@@ -13,6 +13,7 @@
   "scripts": {
     "clean": "rm -rf allure-results allure-report playwright-report test-results",
     "test": "npm run clean && playwright test",
+    "test:stubs": "node --test common-data-api-stub/*.test.js",
     "format": "prettier --write '**/*.{js,md,json}'",
     "format:check": "prettier --check '**/*.{js,md,json}'",
     "git:pre-commit-hook": "npm run format:check && npm run lint",

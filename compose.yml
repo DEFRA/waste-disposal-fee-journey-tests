@@ -70,6 +70,26 @@ services:
         aliases:
           - entra-stub.localhost
 
+  # Stands in for the Common Data API, serving the API's integration test organisations and
+  # packaging data, from the API checkout the stack is built from. See common-data-api-stub.
+  common-data-api:
+    image: node:24.22.3-alpine
+    command: ['node', '/stub/server.js']
+    volumes:
+      - ./common-data-api-stub:/stub:ro
+      - ${API_DIR:-../epr-calculator-api}/src/EPR.Calculator.API.IntegrationTests/TestData:/test-data:ro
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://localhost:8080/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   # Sets up the database, including the financial years
   migrations:
     build: ${API_DIR:-../epr-calculator-api}/src/EPR.Calculator.API.Data/Scripts
@@ -89,6 +109,8 @@ services:
         condition: service_healthy
       entra-stub:
         condition: service_started
+      common-data-api:
+        condition: service_healthy
     volumes:
       - ./entra-stub/certs/ca.pem:/stub-ca/ca.pem:ro
     environment:
@@ -106,9 +128,10 @@ services:
       AzureMonitor__ConnectionString: InstrumentationKey=00000000-0000-0000-0000-000000000000
       Database__ConnectionString: 'Data Source=sqlserver,1433;User id=sa;Password=Journey-tests-0nly;Initial Catalog=PayCal;TrustServerCertificate=True'
       Database__CommandTimeout: '00:05:00'
-      CommonDataApi__DataLoader__Enabled: 'false'
-      # Only called when the data loader is on, so nothing answers here
-      CommonDataApi__HttpClient__BaseUrl: http://common-data-api.invalid:8080
+      # A run loads the year's data from the stub first, as on CDP
+      CommonDataApi__DataLoader__Enabled: 'true'
+      CommonDataApi__HttpClient__BaseUrl: http://common-data-api:8080
+      CommonDataApi__HttpClient__StreamStartTimeout: '00:00:30'
       BlobStorage__ConnectionString: 'DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;'
       BlobStorage__ResultFileCsvContainer: paycal
       BlobStorage__BillingFileCsvContainer: paycal-billingfilecsv
