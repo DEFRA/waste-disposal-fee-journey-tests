@@ -1,0 +1,27 @@
+{
+  "interactiveLogin": true,
+  "httpServer": {
+    "type": "NettyWrapper",
+    "ssl": {
+      "keyPassword": "journey-tests-only",
+      "keystoreFile": "/stub/certs/stub.p12",
+      "keystoreType": "PKCS12",
+      "keystorePassword": "journey-tests-only"
+    }
+  },
+  "tokenCallbacks": [
+    {
+      "issuerId": "v2.0",
+      "tokenExpiry": 3600,
+      "requestMappings": [
+        {
+          "requestParam": "grant_type",
+          "match": "*",
+          "claims": {
+            "aud": ["journey-tests"]
+          }
+        }
+      ]
+    }
+  ]
+}

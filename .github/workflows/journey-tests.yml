@@ -1,15 +1,25 @@
+# Runs the journey tests by hand, building each service from a branch where it has one.
+# The frontend's and the API's PR workflows use run-journey-tests directly.
 name: Run Journey Tests on GitHub
-
-permissions:
-  checks: write
-  pull-requests: write
 
 on:
   workflow_dispatch:
-  workflow_call:
+    inputs:
+      branch:
+        description: Branch to build each service from, where it has one
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
 jobs:
-  build:
+  journey-tests:
     name: Run Journey Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: DEFRA/cdp-node-journey-test-suite-template/run-journey-tests@main
+      - uses: actions/checkout@v7
+      - uses: ./run-journey-tests
+        with:
+          branch: ${{ inputs.branch }}
