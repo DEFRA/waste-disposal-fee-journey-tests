@@ -11,3 +11,7 @@ coverage
 allure-report/
 allure-results/
 FAILED
+
+# Playwright
+playwright-report/
+test-results/
