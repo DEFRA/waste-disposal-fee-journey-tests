@@ -24,7 +24,7 @@
     "report:publish": "npm run report; ./bin/publish-tests.sh",
     "test:headed": "playwright test --headed",
     "stack:certs": "./entra-stub/make-certs.sh",
-    "stack:up": "npm run stack:certs && docker compose up --build --detach --wait",
+    "stack:up": "npm run stack:certs && docker compose up --build --force-recreate --detach --wait",
     "stack:down": "docker compose down --volumes"
   },
   "author": "Defra DDTS",

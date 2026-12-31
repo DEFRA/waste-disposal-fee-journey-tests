@@ -49,7 +49,8 @@ npm run test:headed # watch the browser
 npm run stack:down  # stops everything and deletes the database
 ```
 
-After changing the frontend or the API, run `npm run stack:up` again to rebuild them.
+After changing the frontend or the API, run `npm run stack:up` again to rebuild them. It starts every service again, as it
+makes new certificates, so it also empties the database.
 
 The tests don't need an empty database, so you can run them again without restarting the stack.
 
